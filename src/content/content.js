@@ -4,10 +4,15 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
     const SPEED_SCALE = 100;
 
     // We store references to avoid garbage collection and re-creating nodes
+    // Popup or overlay commands newer than a pending preset request win over its reply.
+    let volumeCommands = 0;
+    let speedCommands = 0;
+
     const state = {
         audioContext: null,
         gainNode: null,
         mediaSources: new WeakMap(),
+        nativeVolumeBase: new WeakMap(),
         currentVolume: 1.0,
         currentSpeed: 1.0,
         activeMode: 'none',
@@ -70,11 +75,11 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
                 display: flex;
                 align-items: center;
                 gap: 2px;
-                background: rgba(15, 15, 20, 0.75);
+                background: rgba(21, 25, 28, 0.86);
                 backdrop-filter: blur(20px) saturate(180%);
                 -webkit-backdrop-filter: blur(20px) saturate(180%);
                 border: 1px solid rgba(255, 255, 255, 0.12);
-                border-radius: 100px;
+                border-radius: 9px;
                 padding: 2px 4px;
                 user-select: none;
                 box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
@@ -86,9 +91,9 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
                 z-index: 2147483647 !important; /* Reinforce z-index */
             }
 
-            .mc-badge:hover, .mc-badge.mc-pop-active {
+            .mc-badge:has(:focus-visible), .mc-badge:hover, .mc-badge.mc-pop-active {
                 opacity: 1 !important;
-                background: rgba(15, 15, 20, 0.88);
+                background: rgba(21, 25, 28, 0.96);
                 box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
                 transform: translateX(-50%) scale(1.03);
             }
@@ -97,7 +102,7 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
             /* Disable ALL transitions during dragging to follow the cursor instantly */
             .mc-badge.mc-dragging {
                 opacity: 1 !important;
-                background: rgba(15, 15, 20, 0.88);
+                background: rgba(21, 25, 28, 0.96);
                 transition: none !important;
                 transform: none !important; /* Managed by direct top/left updates */
             }
@@ -109,13 +114,13 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
                 align-items: center;
                 padding: 4px 10px;
                 cursor: default;
-                border-radius: 100px;
+                border-radius: 9px;
                 transition: all 0.2s ease;
                 touch-action: manipulation;
             }
 
-            .mc-zone-speed:hover { background: rgba(166, 227, 161, 0.12); }
-            .mc-zone-vol:hover   { background: rgba(137, 180, 250, 0.12); }
+            .mc-zone-speed:hover { background: rgba(120, 224, 192, 0.12); }
+            .mc-zone-vol:hover   { background: rgba(120, 224, 192, 0.12); }
             .mc-zone-eye:hover   { background: rgba(255, 255, 255, 0.1); }
             .mc-zone-reset { color: #ffffff !important; } /* White by default as requested */
             .mc-zone-reset:hover { background: rgba(255, 255, 255, 0.15); }
@@ -128,17 +133,15 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
             }
 
             .mc-label {
-                font-size: 10px;
+                font-size: 11px;
                 font-weight: 700;
-                color: rgba(205, 214, 244, 0.9);
+                color: #f4f6f6;
                 white-space: nowrap;
                 letter-spacing: 0.02em;
                 font-variant-numeric: tabular-nums;
             }
 
-            .mc-speed-val { color: #a6e3a1; } 
-            .mc-vol-val   { color: #89b4fa; }
-            .mc-save-val  { color: #fab387; }
+            .mc-speed-val, .mc-vol-val, .mc-save-val { color: #78e0c0; }
 
             /* ── Popovers (Speed/Vol/Eye/Save) ── */
             .mc-spd-pop, .mc-vol-pop, .mc-eye-pop, .mc-save-pop {
@@ -149,7 +152,7 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
                 display: flex;
                 align-items: center;
                 gap: 6px;
-                background: rgba(24, 24, 37, 0.98);
+                background: rgba(21, 25, 28, 0.98);
                 backdrop-filter: blur(16px);
                 -webkit-backdrop-filter: blur(16px);
                 border: 1px solid rgba(255, 255, 255, 0.12);
@@ -173,6 +176,7 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
                 background: transparent;
             }
 
+            .mc-zone:has(:focus-visible) > div,
             .mc-zone:hover .mc-spd-pop, .mc-zone:hover .mc-vol-pop, .mc-zone:hover .mc-eye-pop, .mc-zone:hover .mc-save-pop,
             .mc-zone.mc-open .mc-spd-pop, .mc-zone.mc-open .mc-vol-pop, .mc-zone.mc-open .mc-eye-pop, .mc-zone.mc-open .mc-save-pop {
                 opacity: 1;
@@ -190,7 +194,7 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
                 border: none;
                 border-radius: 7px;
                 background: rgba(255, 255, 255, 0.05);
-                color: rgba(205, 214, 244, 0.9);
+                color: #f4f6f6;
                 font-size: 12px;
                 font-weight: 700;
                 cursor: pointer;
@@ -198,17 +202,14 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
                 padding: 0 5px;
             }
 
-            .mc-sbtn:hover { background: rgba(166, 227, 161, 0.2); color: #a6e3a1; }
+            .mc-sbtn:hover { background: rgba(120, 224, 192, 0.2); color: #78e0c0; }
             .mc-sbtn:active { transform: scale(0.92); }
 
-            .mc-sbtn-t:hover { background: rgba(180, 190, 254, 0.2); color: #b4befe; }
-            .mc-sbtn-d:hover { background: rgba(250, 179, 135, 0.2); color: #fab387; }
-            .mc-sbtn-g:hover { background: rgba(166, 227, 161, 0.2); color: #a6e3a1; }
             .mc-sbtn-c:hover { background: rgba(243, 139, 168, 0.2); color: #f38ba8; }
 
             .mc-sbtn.mc-active {
-                background: rgba(255, 255, 255, 0.15);
-                box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+                background: #78e0c0;
+                color: #102b23;
             }
 
             .mc-vslider {
@@ -226,16 +227,15 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
                 width: 12px;
                 height: 12px;
                 border-radius: 50%;
-                background: #89b4fa;
-                box-shadow: 0 0 10px rgba(137, 180, 250, 0.4);
+                background: #78e0c0;
                 cursor: pointer;
-                border: 2px solid #1e1e2e;
+                border: 2px solid #15191c;
             }
 
             .mc-vpct {
                 font-size: 10px;
                 font-weight: 800;
-                color: #89b4fa;
+                color: #78e0c0;
                 min-width: 30px;
                 text-align: right;
             }
@@ -293,7 +293,7 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
             const h = existing.host;
             // Re-attach if the host was removed from DOM entirely, OR if its parent
             // container was recycled (Facebook Reels swaps containers without removing video).
-            const hostDetached = !document.contains(h) || !h.parentElement;
+            const hostDetached = !h.isConnected || !h.parentElement;
             if (hostDetached) {
                 positionOverlay(video, h);
             }
@@ -337,7 +337,7 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
         // Volume popover: slider + percentage
         const volPop = createEl('div', 'mc-vol-pop');
         const volSlider = createEl('input', 'mc-vslider', '', {
-            type: 'range', min: '0', max: '500', step: '1',
+            ariaLabel: 'Volume', type: 'range', min: '0', max: '500', step: '1',
             value: String(Math.round(state.currentVolume * 100))
         });
         const volPct = createEl('span', 'mc-vpct', volPercentStr);
@@ -360,7 +360,7 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
 
         const eyePop = createEl('div', 'mc-eye-pop');
         const eyeSlider = createEl('input', 'mc-vslider', '', {
-            type: 'range', min: '15', max: '100', step: '5', value: '45'
+            ariaLabel: 'Overlay opacity', type: 'range', min: '15', max: '100', step: '5', value: '45'
         });
         const eyePct = createEl('span', 'mc-vpct', '45%');
 
@@ -423,6 +423,8 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
             e.stopPropagation();
             state.currentSpeed = 1.0;
             state.currentVolume = 1.0;
+            speedCommands++;
+            volumeCommands++;
             applySpeed();
             applyVolume();
             persistState();
@@ -503,6 +505,7 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
             } else {
                 state.currentSpeed = Math.max(10, curr - step) / 100;
             }
+            speedCommands++;
             applySpeed();
             persistState();
             syncDisplay();
@@ -513,6 +516,7 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
         btnReset.addEventListener('click', (e) => {
             e.stopPropagation();
             state.currentSpeed = 1.0;
+            speedCommands++;
             applySpeed();
             persistState();
             syncDisplay();
@@ -530,6 +534,7 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
             e.stopPropagation();
             const val = parseInt(e.target.value, 10);
             state.currentVolume = val / 100;
+            volumeCommands++;
             applyVolume();
             persistState();
             syncDisplay();
@@ -572,6 +577,7 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
             let next = Math.round(state.currentVolume * 100) + step;
             next = Math.max(0, Math.min(500, next));
             state.currentVolume = next / 100;
+            volumeCommands++;
             applyVolume();
             persistState();
             syncDisplay();
@@ -661,7 +667,6 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
             lastDragX = startX;
             lastDragY = startY;
             dragging = false;
-            manuallyMoved = true;
 
             const onMove = (me) => {
                 me.stopPropagation();
@@ -676,6 +681,7 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
 
                 if (!dragging && (Math.abs(dx) > 3 || Math.abs(dy) > 3)) {
                     dragging = true;
+                    manuallyMoved = true;
                     badge.classList.add('mc-dragging');
                 }
 
@@ -707,7 +713,7 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
                 badge.classList.remove('mc-dragging');
                 dragging = false;
 
-                if (e.pointerId && badge.releasePointerCapture) {
+                if (e.pointerId && badge.hasPointerCapture?.(e.pointerId)) {
                     badge.releasePointerCapture(e.pointerId);
                 }
 
@@ -789,7 +795,7 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
             positionOverlay(video, host);
             attachAttempts++;
             // Check if we actually got inserted into a valid container
-            const inDom = document.contains(host);
+            const inDom = host.isConnected;
             if (!inDom && attachAttempts < 4) {
                 setTimeout(tryAttach, 200);
             } else if (inDom) {
@@ -839,7 +845,7 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
                 ro.observe(video);
                 // Disconnect all listeners when host is removed from DOM
                 const mo = new MutationObserver(() => {
-                    if (!document.contains(host)) {
+                    if (!host.isConnected) {
                         ro.disconnect();
                         mo.disconnect();
                         window.removeEventListener('scroll', updatePos, { capture: true });
@@ -853,15 +859,16 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
         }
     }
 
+    function isInvisible(el) {
+        const style = window.getComputedStyle(el);
+        return style.visibility === 'hidden' || style.display === 'none' || style.opacity === '0';
+    }
+
     function syncFixedHostToVideo(video, host) {
         const r = video.getBoundingClientRect();
-        const computedStyle = window.getComputedStyle(video);
 
         // Hide overlay if the video is no longer visible (e.g. background video when theater mode opens)
-        if (r.width === 0 || r.height === 0 ||
-            computedStyle.visibility === 'hidden' ||
-            computedStyle.display === 'none' ||
-            computedStyle.opacity === '0') {
+        if (r.width === 0 || r.height === 0 || isInvisible(video)) {
             host.style.display = 'none';
             return;
         }
@@ -875,7 +882,11 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
         const hasLargerPeer = Array.from(document.querySelectorAll('video')).some(v => {
             if (v === video) return false;
             const vr = v.getBoundingClientRect();
-            if (vr.width === 0 || vr.height === 0) return false;
+            if (vr.width === 0 || vr.height === 0 || isInvisible(v)) return false;
+            // opacity is not inherited: a transparent wrapper hides the peer too.
+            for (let el = v.parentElement; el; el = el.parentElement) {
+                if (isInvisible(el)) return false;
+            }
             if (vr.bottom <= 0 || vr.top >= window.innerHeight ||
                 vr.right  <= 0 || vr.left >= window.innerWidth) return false;
             return (vr.width * vr.height) > myArea;
@@ -916,8 +927,61 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
         return Array.from(seen);
     }
 
+    // Web Audio's createMediaElementSource silently outputs zeroes for
+    // cross-origin media loaded without CORS (no crossorigin attribute).
+    function canUseWebAudio(media) {
+        if (media.srcObject) return true;
+        const sourceEl = media.querySelector ? media.querySelector('source[src]') : null;
+        const src = media.currentSrc || media.src || (sourceEl ? sourceEl.src : '') || '';
+        if (!src) return false;
+        if (src.startsWith('blob:') || src.startsWith('data:')) return true;
+        try {
+            const parsed = new URL(src, window.location.href);
+            if (parsed.origin !== 'null' && parsed.origin === window.location.origin) return true;
+            return media.crossOrigin !== null;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function applyVolumeToElement(media) {
+        if (state.mediaSources.has(media)) return;
+
+        // Only capture into Web Audio when boost (>100%) is needed and CORS-safe.
+        // shortcut: cross-origin no-CORS streams cap at native 100%, upgrade to tabCapture+offscreen if cross-origin boost is requested
+        if (state.currentVolume > 1.0 && canUseWebAudio(media)) {
+            try {
+                if (initAudio()) {
+                    resumeAudioContext();
+                    if (state.nativeVolumeBase.has(media)) {
+                        media.volume = state.nativeVolumeBase.get(media);
+                        state.nativeVolumeBase.delete(media);
+                    }
+                    const source = state.audioContext.createMediaElementSource(media);
+                    source.connect(state.gainNode);
+                    state.mediaSources.set(media, source);
+                    return;
+                }
+            } catch (e) {
+                // DOMException (e.g. already captured) — fall back to native volume below
+            }
+        }
+
+        if (state.currentVolume === 1.0 && !state.nativeVolumeBase.has(media)) return;
+
+        if (!state.nativeVolumeBase.has(media)) {
+            state.nativeVolumeBase.set(media, media.volume);
+        }
+        const base = state.nativeVolumeBase.get(media);
+        media.volume = Math.max(0, Math.min(1.0, base * state.currentVolume));
+        if (state.currentVolume === 1.0) {
+            state.nativeVolumeBase.delete(media);
+        }
+    }
+
     function applyVolume() {
         hookMediaElements();
+        deepQueryMediaAll(document).forEach(applyVolumeToElement);
 
         if (state.gainNode) {
             resumeAudioContext();
@@ -926,10 +990,6 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
                 state.audioContext.currentTime,
                 0.05
             );
-        } else {
-            deepQueryMediaAll(document).forEach(media => {
-                media.volume = Math.min(1.0, state.currentVolume);
-            });
         }
 
         syncAllOverlays();
@@ -942,7 +1002,7 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
     // _loadingClipSet: WeakSet of media elements currently loading a new clip/source.
     // Suppresses syncFromExternal during load transitions so that YouTube/sites
     // resetting playbackRate to 1x doesn't corrupt saved presets.
-    const _loadingClipSet = new WeakSet();
+    const _loadingClipSet = new WeakMap(); // media -> token of the newest load
 
     function applySpeed() {
         deepQueryMediaAll(document).forEach(media => {
@@ -959,8 +1019,14 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
     // Global guard to protect presets from being overwritten by site auto-resets
     // during the chaotic first few seconds of page load (e.g., when a video is
     // opened in a new tab and loadstart fires before the extension hooks it).
-    let _initialLoadGuard = true;
-    setTimeout(() => { _initialLoadGuard = false; }, 3000);
+    let _initialLoadGuard;
+    let _initialLoadTimer;
+    function armInitialLoadGuard() {
+        _initialLoadGuard = true;
+        clearTimeout(_initialLoadTimer);
+        _initialLoadTimer = setTimeout(() => { _initialLoadGuard = false; }, 3000);
+    }
+    armInitialLoadGuard();
 
     function syncAllOverlays() {
         deepQueryMediaAll(document).forEach(media => {
@@ -1001,21 +1067,7 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
     function applyStateToElement(media) {
         // Apply speed always (no API restrictions here)
         media.playbackRate = state.currentSpeed;
-
-        // If already connected, nothing more to do
-        if (state.mediaSources.has(media)) return;
-
-        // Hook via Web Audio API for volume boost
-        try {
-            if (initAudio()) {
-                resumeAudioContext();
-                const source = state.audioContext.createMediaElementSource(media);
-                source.connect(state.gainNode);
-                state.mediaSources.set(media, source);
-            }
-        } catch (e) {
-            // DOMException: cross-origin or already captured — fall back silently
-        }
+        applyVolumeToElement(media);
     }
 
     function hookMediaElements() {
@@ -1023,7 +1075,7 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
         // If a video element is completely removed from the DOM, its overlay host
         // might remain in the body (especially in fixed mode). We must clean them up.
         document.querySelectorAll('.__mc-overlay-host').forEach(host => {
-            if (host.__mcVideo && !document.contains(host.__mcVideo)) {
+            if (host.__mcVideo && !host.__mcVideo.isConnected) {
                 try { host.remove(); } catch (e) { }
             }
         });
@@ -1039,7 +1091,7 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
                 const existing = state.overlays.get(media);
                 if (existing) {
                     const h = existing.host;
-                    const stale = !document.contains(h) || !h.parentElement;
+                    const stale = !h.isConnected || !h.parentElement;
                     if (stale) {
                         // Remove the orphaned host from DOM if it somehow still exists
                         try { h.parentElement && h.parentElement.removeChild(h); } catch (_) { }
@@ -1061,12 +1113,18 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
             if (hookedMedia.has(media)) return;
             hookedMedia.add(media);
 
+            // Some players (e.g. Crunchyroll) reset speed to 1x on resume, after paused flips but before 'play' and again just after 'playing'.
+            let awaitingPlay = media.paused;
+            let settleTimer;
+
             const syncFromExternal = () => {
                 if (_applyingSpeedSet.has(media)) return; // extension set this — ignore
                 if (_loadingClipSet.has(media)) return;   // clip loading — ignore site auto-reset
                 if (_initialLoadGuard) return;            // page initial load — ignore site auto-reset
 
                 const newRate = media.playbackRate;
+                if (newRate === 0) return; // some players pause with rate 0
+                if (awaitingPlay && !media.paused && newRate === 1) return; // restored once playback settles
                 if (Math.abs(newRate - state.currentSpeed) > 0.05) {
                     // External source (e.g. YouTube UI) changed speed — adopt it
                     state.currentSpeed = newRate;
@@ -1084,19 +1142,41 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
             };
 
             media.addEventListener('ratechange', syncFromExternal);
-            media.addEventListener('loadeddata', reApplySpeed);
-            media.addEventListener('play', reApplySpeed);
+            media.addEventListener('loadeddata', () => {
+                reApplySpeed();
+                applyVolumeToElement(media);
+            });
+            media.addEventListener('pause', () => {
+                clearTimeout(settleTimer);
+                awaitingPlay = true;
+            });
+            media.addEventListener('playing', () => {
+                if (!awaitingPlay) return;
+                // The last reset lands a few ms after 'playing'; no person can pick 1x this fast.
+                clearTimeout(settleTimer);
+                settleTimer = setTimeout(() => {
+                    reApplySpeed();
+                    awaitingPlay = false;
+                }, 250);
+            });
+            media.addEventListener('play', () => {
+                reApplySpeed();
+                resumeAudioContext();
+            });
+            // A src swap resets the rate and fires 'ratechange' before 'loadstart'.
+            media.addEventListener('emptied', () => _loadingClipSet.set(media, {}));
             media.addEventListener('loadstart', () => {
                 // Guard MUST be set synchronously before the async fetchAndApplyPreset so that
                 // any ratechange fired by the site during load (e.g. YouTube resetting to 1×)
                 // is suppressed by syncFromExternal for the full load window.
-                _loadingClipSet.add(media);
+                const token = {};
+                _loadingClipSet.set(media, token);
 
                 // Re-fetch preset whenever a new clip/source starts loading.
                 // Pass a callback so the guard is cleared only after the preset
                 // speed has been applied, not via a blind timeout.
                 fetchAndApplyPreset(() => {
-                    _loadingClipSet.delete(media);
+                    if (_loadingClipSet.get(media) === token) _loadingClipSet.delete(media);
                 });
             });
 
@@ -1138,30 +1218,18 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
     chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (message.action === 'setVolume') {
             state.currentVolume = message.value;
-            hookMediaElements();
+            volumeCommands++;
+            applyVolume();
             scheduleOverlayPositionSync();
-
-            if (state.gainNode) {
-                resumeAudioContext();
-                // Smoothly transition volume to avoid popping sounds
-                state.gainNode.gain.setTargetAtTime(
-                    state.currentVolume,
-                    state.audioContext.currentTime,
-                    0.05
-                );
-            } else {
-                // Fallback if AudioContext is strictly unavailable
-                document.querySelectorAll('video, audio').forEach(media => {
-                    media.volume = Math.min(1.0, state.currentVolume);
-                });
-            }
-            syncAllOverlays();
             sendResponse({ success: true });
         } else if (message.action === 'setSpeed') {
             state.currentSpeed = message.value;
+            speedCommands++;
             applySpeed();
             sendResponse({ success: true });
         } else if (message.action === 'getState') {
+            // all_frames: the first reply wins, so only frames that have media may answer.
+            if (deepQueryMediaAll(document).length === 0) return false;
             sendResponse({
                 volume: Math.round(state.currentVolume * 100),
                 speed: Math.round(state.currentSpeed * SPEED_SCALE)
@@ -1256,6 +1324,8 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
     // Request session preset from background memory.
     const currentDomain = window.location.hostname;
     function fetchAndApplyPreset(onDone) {
+        const volumeAtRequest = volumeCommands;
+        const speedAtRequest = speedCommands;
         // Safety: ensure onDone is always called, even if the message fails.
         let settled = false;
         const settle = () => {
@@ -1270,8 +1340,8 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
             clearTimeout(safetyTimer);
             if (!response) { settle(); return; }
             if (response.mode !== undefined) state.activeMode = response.mode;
-            if (response.volume !== undefined) state.currentVolume = response.volume / 100;
-            if (response.speed !== undefined) state.currentSpeed = response.speed / SPEED_SCALE;
+            if (response.volume !== undefined && volumeCommands === volumeAtRequest) state.currentVolume = response.volume / 100;
+            if (response.speed !== undefined && speedCommands === speedAtRequest) state.currentSpeed = response.speed / SPEED_SCALE;
             applySpeed();
             applyVolume();
             scheduleOverlayPositionSync();
@@ -1302,8 +1372,7 @@ if (typeof window.__mediaControllerInjected === 'undefined') {
             lastUrl = url;
 
             // Re-activate the global initial load shield for SPA navigations
-            _initialLoadGuard = true;
-            setTimeout(() => { _initialLoadGuard = false; }, 3000);
+            armInitialLoadGuard();
 
             // Delay slightly to ensure new elements have settled.
             setTimeout(() => {

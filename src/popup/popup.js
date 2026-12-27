@@ -41,13 +41,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const btnSaveDomain = document.getElementById('btnSaveDomain');
     const btnSaveGlobal = document.getElementById('btnSaveGlobal');
     const btnClearPreset = document.getElementById('btnClearPreset');
-    const saveStatusBadge = document.getElementById('saveStatusBadge');
     const saveInfo = document.getElementById('saveInfo');
 
     function getCurrentPreset(tabKey, domainKey, globalKey, callback) {
         chrome.storage.local.get([tabKey, domainKey, globalKey], (result) => {
             if (result[tabKey]) return callback('tab');
-            if (result[domainKey]) return callback('domain');
+            if (domainKey !== 'saved_domain_' && result[domainKey]) return callback('domain');
             if (result[globalKey]) return callback('global');
             callback('none');
         });
@@ -99,49 +98,38 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Trigger UI updates
-    function updateVolume(vol, tabId, modeKeys) {
-        const volInt = parseInt(vol, 10);
-        volSlider.value = volInt;
-        volValueDisplay.textContent = volInt + '%';
-
-        // Update Mute button UI
-        if (volInt === 0) {
-            btnVolMute.classList.add('muted');
-            btnVolMute.textContent = 'Muted';
-        } else {
-            btnVolMute.classList.remove('muted');
-            btnVolMute.textContent = 'Mute';
-        }
-
-        sendToContentScript('setVolume', volInt, tabId, `tab_volume_${tabId}`, modeKeys);
+    function renderSlider(slider, output, value, text) {
+        slider.value = value;
+        const fraction = (slider.value - slider.min) / (slider.max - slider.min);
+        slider.style.setProperty('--fill', fraction * 100 + '%');
+        slider.setAttribute('aria-valuetext', text);
+        output.textContent = text;
     }
 
-    function updateSpeed(speedScaled, tabId, modeKeys) {
-        const speedInt = parseInt(speedScaled, 10);
-        speedSlider.value = speedInt;
-        const actualSpeed = (speedInt / 100).toFixed(2);
-        speedValueDisplay.textContent = actualSpeed + 'x';
-        sendToContentScript('setSpeed', speedInt, tabId, `tab_speed_${tabId}`, modeKeys);
+    function renderVolume(volume) {
+        renderSlider(volSlider, volValueDisplay, volume, volume + '%');
+        const muted = volSlider.value === '0';
+        btnVolMute.classList.toggle('muted', muted);
+        btnVolMute.textContent = muted ? 'Unmute' : 'Mute';
     }
 
-    // Apply values to UI
-    function applyToUI(vol, speed) {
-        const volInt = parseInt(vol, 10);
-        volSlider.value = volInt;
-        volValueDisplay.textContent = volInt + '%';
+    function renderSpeed(speed) {
+        renderSlider(speedSlider, speedValueDisplay, speed, (speed / 100).toFixed(2) + '×');
+    }
 
-        if (volInt === 0) {
-            btnVolMute.classList.add('muted');
-            btnVolMute.textContent = 'Muted';
-        } else {
-            btnVolMute.classList.remove('muted');
-            btnVolMute.textContent = 'Mute';
-        }
+    function updateVolume(volume, tabId, modeKeys) {
+        renderVolume(volume);
+        sendToContentScript('setVolume', Number(volume), tabId, 'tab_volume_' + tabId, modeKeys);
+    }
 
-        const speedInt = parseInt(speed, 10);
-        speedSlider.value = speedInt;
-        speedValueDisplay.textContent = (speedInt / 100).toFixed(2) + 'x';
+    function updateSpeed(speed, tabId, modeKeys) {
+        renderSpeed(speed);
+        sendToContentScript('setSpeed', Number(speed), tabId, 'tab_speed_' + tabId, modeKeys);
+    }
+
+    function applyToUI(volume, speed) {
+        renderVolume(volume);
+        renderSpeed(speed);
     }
 
     // Initialize State for current tab
@@ -156,6 +144,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 domain = new URL(activeTab.url).hostname;
             }
         } catch (e) { }
+
+        if (domain) document.getElementById('site').textContent = domain;
+        btnSaveDomain.disabled = !domain;
 
         const tabKey = `saved_tab_${tabId}`;
         const domainKey = `saved_domain_${domain}`;
@@ -197,8 +188,8 @@ document.addEventListener('DOMContentLoaded', () => {
             .catch(() => loadContext());
 
         // Live sync: Listen for updates from the Overlay
-        chrome.runtime.onMessage.addListener((message) => {
-            if (message.action === 'persistState') {
+        chrome.runtime.onMessage.addListener((message, sender) => {
+            if (message.action === 'persistState' && sender.tab?.id === tabId) {
                 applyToUI(message.volume, message.speed);
             }
         });
@@ -225,29 +216,17 @@ document.addEventListener('DOMContentLoaded', () => {
         btnSpeedFast.addEventListener('click', () => updateSpeed(200, tabId, modeKeys));
 
         function updateSaveUI() {
-            chrome.storage.local.get([tabKey, domainKey, globalKey], (result) => {
-                [btnSaveTab, btnSaveDomain, btnSaveGlobal].forEach(btn => btn.classList.remove('active'));
-
-                if (result[tabKey]) {
-                    saveStatusBadge.textContent = 'TAB SAVED';
-                    saveStatusBadge.className = 'save-badge save-badge--tab';
-                    saveInfo.textContent = 'Locked settings to this specific tab.';
-                    btnSaveTab.classList.add('active');
-                } else if (domain && result[domainKey]) {
-                    saveStatusBadge.textContent = 'DOMAIN SAVED';
-                    saveStatusBadge.className = 'save-badge save-badge--domain';
-                    saveInfo.textContent = `Locked for all ${domain} pages.`;
-                    btnSaveDomain.classList.add('active');
-                } else if (result[globalKey]) {
-                    saveStatusBadge.textContent = 'GLOBAL SAVED';
-                    saveStatusBadge.className = 'save-badge save-badge--global';
-                    saveInfo.textContent = 'Locked for all sites.';
-                    btnSaveGlobal.classList.add('active');
-                } else {
-                    saveStatusBadge.textContent = 'NO PRESET';
-                    saveStatusBadge.className = 'save-badge save-badge--none';
-                    saveInfo.textContent = 'Settings reset to default for new videos.';
-                }
+            getCurrentPreset(tabKey, domainKey, globalKey, (mode) => {
+                btnSaveTab.setAttribute('aria-pressed', mode === 'tab');
+                btnSaveDomain.setAttribute('aria-pressed', mode === 'domain');
+                btnSaveGlobal.setAttribute('aria-pressed', mode === 'global');
+                btnClearPreset.disabled = mode === 'none';
+                saveInfo.textContent = {
+                    tab: 'Saved for this tab until you close it.',
+                    domain: 'Saved for ' + domain + '.',
+                    global: 'Saved for all sites.',
+                    none: 'No preset saved.'
+                }[mode];
             });
         }
 
@@ -288,7 +267,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 else if (result[globalKey])            keyToRemove = globalKey;
 
                 if (keyToRemove) {
-                    chrome.storage.local.remove([keyToRemove], () => { updateSaveUI(); notifyOverlay(); });
+                    chrome.storage.local.remove([keyToRemove], () => { loadContext(); notifyOverlay(); });
                 } else {
                     updateSaveUI();
                 }
