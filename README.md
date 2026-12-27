@@ -2,12 +2,16 @@
 
 A browser extension for per-tab control of video and audio: boost volume up to 500% and set playback speed from 0.10x to 16x.
 
+<p align="center">
+  <img src="assets/previews/popup.png" width="360" alt="Popup panel with volume, playback speed and preset controls">
+</p>
+
 ## Install
 
 | Browser | Link |
 | :--- | :--- |
-| Chrome, Edge, Brave and other Chromium browsers | [Chrome Web Store](https://chromewebstore.google.com/detail/volume-booster-video-spee/mimbgeljdhgcmenoplikfeeicimfjjai) |
-| Firefox 142 or later | [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/media-controller_ets/) |
+| <img src="https://raw.githubusercontent.com/alrra/browser-logos/main/src/chrome/chrome_48x48.png" width="20" height="20" alt=""> <img src="https://raw.githubusercontent.com/alrra/browser-logos/main/src/edge/edge_48x48.png" width="20" height="20" alt=""> <img src="https://raw.githubusercontent.com/alrra/browser-logos/main/src/brave/brave_48x48.png" width="20" height="20" alt=""> <br>Chrome, Edge, Brave and other Chromium browsers | [Chrome Web Store](https://chromewebstore.google.com/detail/volume-booster-video-spee/mimbgeljdhgcmenoplikfeeicimfjjai) |
+| <img src="https://raw.githubusercontent.com/alrra/browser-logos/main/src/firefox/firefox_48x48.png" width="20" height="20" alt=""> <br>Firefox 142 or later | [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/media-controller_ets/) |
 
 ## Features
 
@@ -31,6 +35,10 @@ A small badge appears over each video. Hover over (or tap) an item to open its c
 | Reset | Return to 1x and 100% |
 | Save | Store or clear a preset |
 | Eye | Change the badge's idle opacity |
+
+<p align="center">
+  <img src="assets/previews/overlay.png" width="500" alt="On-video badge with the preset menu open">
+</p>
 
 Drag an empty area of the badge to move it.
 
